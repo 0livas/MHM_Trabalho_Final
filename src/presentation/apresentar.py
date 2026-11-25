@@ -38,6 +38,10 @@ DECKS = {
         notes="ROTEIRO_AGE.md", seconds=180, media="age", title="MHM — AGE-MOEA", appendix=False),
     "calibracao": dict(file="anim_calibracao", scenes=("CalibracaoMesa", "CalibracaoTorneio"),
         notes="ROTEIRO_CALIBRACAO.md", seconds=180, media="calibracao", title="MHM — calibração", appendix=False),
+    "interpretacao": dict(file="anim_interpretacao",
+        scenes=("InterpretacaoReguas", "InterpretacaoPortes", "InterpretacaoPodio"),
+        notes="ROTEIRO_INTERPRETACAO.md", seconds=270, media="interpretacao",
+        title="MHM — interpretação dos resultados", appendix=False),
 }
 QUALITIES = {"l": "480p15", "m": "720p30", "h": "1080p60"}
 
