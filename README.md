@@ -802,6 +802,54 @@ python data/output/age/archive_pilot.py verify
 
 O pacote e os brutos AGE são locais, não publicados como Release, e não são necessários para executar o solver. O comando `build` exige também os documentos originais removidos na consolidação e seus hashes: **não funciona diretamente neste checkout sem recuperar o snapshot correspondente**. Ao restaurar um pacote, verifique hash/inventário e extraia primeiro fora do repositório; não sobreponha fontes atuais. Manifestos preservam hashes de documentos da época e não foram reescritos para ocultar essa dependência.
 
+### 7.4 Gerar as quatro figuras do artigo
+
+Na raiz do repositório, execute:
+
+```bash
+python src/gerar_graficos.py
+```
+
+O comando lê os JSONs de `data/output/experiments/runs/` e
+`data/output/experiments_vns_new/runs/`, as entradas e a referência histórica de
+`data/output/experiments/metrics/reference_fronts.json`. Não executa solvers nem
+precisa dos arquivos externos do artigo. As dependências já estão em
+`requirements.txt`.
+
+A saída fica em **`graficos/`**, na raiz do repositório:
+
+- `hipervolume.pdf` e `.png`: distribuição do HV por execução e instância.
+- `participacao.pdf` e `.png`: participação média na primeira camada da união.
+- `escore_miranda.pdf` e `.png`: escore bruto `z = média(R + 1 - camada)`, sem divisão por `R`.
+- `frentes.pdf` e `.png`: frentes em três instâncias, escolhendo a execução com HV
+  mais próximo da mediana e desempate pela menor semente. Quando todos os HVs
+  empatam em zero, a escolha é apenas ilustrativa.
+- `dados/`: resumo numérico, identificação das execuções ilustradas e manifesto
+  com hashes dos arquivos de origem.
+
+Os boxplots representam as 30 execuções estocásticas. Losangos representam uma
+execução determinística. Frentes vazias ficam sem indicador e não são tratadas
+como HV zero. A referência de HV é a histórica, que inclui o VNS original em sua
+construção. Participação e camadas usam a união da PD, ociosidade, AGE, SPEA2,
+MOEA/D e VNS/VND revisto, sem o VNS original. A participação divide os pontos
+compartilhados pela quantidade de pontos da primeira camada, não pelo tamanho
+da frente da execução.
+
+O gerador confere a cobertura esperada, identidade e hash das entradas,
+cardinalidade, não dominância e limites temporais dos pontos arquivados. Ele não
+reexecuta nem certifica os algoritmos. Dados ausentes ou incompatíveis interrompem
+a geração com uma mensagem indicando a origem do problema.
+
+Para outro destino:
+
+```bash
+python src/gerar_graficos.py --output-dir graficos/revisao
+```
+
+Os arquivos de mesmo nome no destino são substituídos. `graficos/` permanece
+local, ignorada pela regra atual da raiz no `.gitignore`. Para o Overleaf, envie
+os PDFs e ajuste o caminho de `\includegraphics` para a pasta usada no projeto.
+
 ## 8. Validar a instalação e tratar erros comuns
 
 ```bash
