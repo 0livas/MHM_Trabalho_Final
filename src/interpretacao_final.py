@@ -3,7 +3,7 @@
 Execute `python src/interpretacao_final.py` a partir da raiz. Lê os resultados
 arquivados das campanhas; nenhum solver é executado. Métricas, maior é melhor:
 
-- hv: hipervolume na referência publicada da campanha;
+- hv: hipervolume na referência histórica, atualizada pela frente exata de 14 tarefas;
 - participacao: |F ∩ P*| / |P*|, com P* igual à fronteira de rank 1;
 - rank: z/R, com z = média de R + 1 − rank(p) sobre os pontos da solução.
 
@@ -22,10 +22,10 @@ import sys
 SRC = Path(__file__).resolve().parent
 sys.path[:0] = [str(SRC), str(SRC / "presentation")]
 
-from analysis import Run, analyze_instance, load_campaigns, ranks, value_hv
+from analysis import Run, analyze_instance, load_campaigns, ranks, summary, value_hv
 from experiments.adapters import nondominated
 from experiments.config import INSTANCES
-from problem import PROJECT_ROOT
+from problem import PROJECT_ROOT, energy_scale, read_instance
 
 DESTINO = PROJECT_ROOT / "data/output/interpretacao_final"
 ALGORITMOS = ("exact_dp", "ociosidade", "age", "spea2", "moead", "vns_vnd_new")
@@ -109,8 +109,8 @@ def agregar(linhas, algoritmos):
 
 
 # ------------------------------------------------------------------ tabelas
-def calcular():
-    campanhas, referencias, _ = load_campaigns()
+def calcular(dados=None):
+    campanhas, referencias, _ = load_campaigns() if dados is None else dados
     por_execucao, por_instancia, unioes = [], [], []
     for spec in INSTANCES:
         instancia = spec.path.stem
@@ -156,8 +156,56 @@ def calcular():
     return por_execucao, por_instancia, unioes
 
 
+def resumo_estatistico(campanhas, referencias, algoritmos):
+    """Resume os métodos selecionados usando as mesmas camadas de Pareto por instância."""
+    from scipy.stats import t
+
+    campos = {"mean": "media", "median": "mediana", "std": "desvio_padrao",
+              "min": "minimo", "max": "maximo"}
+    resultado = []
+    for spec in INSTANCES:
+        instancia = spec.path.stem
+        execucoes = [r for r in campanhas[instancia] if r.algorithm in algoritmos]
+        resumo, registros, _ = analyze_instance(execucoes, referencias[instancia])
+        total = resumo["rank_count"]
+        grupos = defaultdict(list)
+        for registro in registros:
+            grupos[registro["algorithm"]].append(registro)
+
+        for algoritmo, linhas in grupos.items():
+            duracoes = [r["wall_s"] for r in linhas if r["wall_s"] is not None
+                        and not (r["stop_reason"] or "").startswith("exceeds_max_jobs")]
+            linha = dict(instancia=instancia, algoritmo=algoritmo, execucoes_registradas=len(linhas),
+                         execucoes_com_frente=sum(r["front_size"] > 0 for r in linhas),
+                         execucoes_com_tempo=len(duracoes),
+                         tempo_medio_s=statistics.fmean(duracoes) if duracoes else None,
+                         tamanho_P=resumo["purity_reference_size"], R=total)
+            for metrica, chave in METRICAS.items():
+                divisor = total if metrica == "rank" else 1
+                valores = [r[chave] / divisor for r in linhas if r[chave] is not None]
+                estatisticas = summary(valores)
+                linha.update({f"{metrica}_{rotulo}": estatisticas[campo] for campo, rotulo in campos.items()})
+
+                iqr = mad = p10 = p90 = inferior = superior = None
+                if valores:
+                    mediana = estatisticas["median"]
+                    iqr = estatisticas["q3"] - estatisticas["q1"]
+                    mad = statistics.median(abs(v - mediana) for v in valores)
+                    p10 = p90 = mediana
+                    if len(valores) > 1:
+                        p10, *_, p90 = statistics.quantiles(valores, n=10, method="inclusive")
+                        margem = t.ppf(.975, len(valores) - 1) * estatisticas["std"] / len(valores) ** .5
+                        inferior = estatisticas["mean"] - margem
+                        superior = estatisticas["mean"] + margem
+                linha.update({f"{metrica}_{nome}": valor for nome, valor in
+                              dict(iqr=iqr, mad=mad, p10=p10, p90=p90,
+                                   ic95_inferior=inferior, ic95_superior=superior).items()})
+            resultado.append(linha)
+    return resultado
+
+
 def ranking_geral(por_instancia):
-    """(a) não exatos em todas as instâncias; (b) os seis onde há fronteira provada."""
+    """Ordena os não exatos em todas as instâncias e os seis onde há fronteira provada."""
     saida = []
     for nome, escopo, grupo, filtro in (
         ("nao_exatos", "nao_exatos", NAO_EXATOS, lambda l: True),
@@ -269,8 +317,8 @@ def gravar_figuras(pasta, por_execucao, por_instancia, unioes, geral):
     instancias = [spec.path.stem for spec in INSTANCES]
     todos = {(l["metrica"], l["instancia"], l["algoritmo"]): l for l in por_instancia if l["escopo"] == "todos"}
     avisos = {
-        "hv": "HV = 0: frente fora da caixa de referência, não ausência de solução. A referência publicada inclui o VNS original.",
-        "participacao": "Sem fronteira exata (14 tarefas ou mais), P* é a melhor união observada, não um ótimo provado.",
+        "hv": "HV = 0: frente fora da caixa de referência. Em 14 tarefas, a escala usa a nova fronteira exata.",
+        "participacao": "P* é certificada em 6, 10 e 14 tarefas e empírica nas demais instâncias.",
         "rank": "z/R não penaliza frentes pequenas; compare junto com HV e participação.",
     }
 
@@ -360,8 +408,9 @@ def gravar_figuras(pasta, por_execucao, por_instancia, unioes, geral):
            "Pontos compartilhados contam para cada algoritmo; as parcelas podem somar mais de 100%. União de 30 execuções para as metaheurísticas.")
 
     fig, eixos = plt.subplots(2, 3, figsize=(12, 6.6), sharex=True)
+    provadas = len({l["instancia"] for l in por_instancia if l["comprovada"]})
     for linha, (escopo, rotulo) in enumerate((("nao_exatos", "5 não exatos, 9 instâncias"),
-                                              ("com_exato", "6 algoritmos, 2 instâncias provadas"))):
+                                              ("com_exato", f"6 algoritmos, {provadas} instâncias provadas"))):
         for eixo, metrica in zip(eixos[linha], METRICAS):
             itens = sorted((l for l in geral if (l["escopo"], l["porte"], l["metrica"]) == (escopo, "todos", metrica)),
                            key=lambda l: l["posicao_media"])
@@ -378,19 +427,78 @@ def gravar_figuras(pasta, por_execucao, por_instancia, unioes, geral):
            "Empates recebem a posição média. HV: as quatro metaheurísticas empatam em zero nas instâncias de 750 tarefas.")
 
 
+def gravar_sobreposicao(pasta, campanhas):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+    from matplotlib.ticker import MaxNLocator
+
+    estilos = {
+        "exact_dp": (NOMES["exact_dp"], CORES["exact_dp"], "s"),
+        "ociosidade": (NOMES["ociosidade"], CORES["ociosidade"], "D"),
+        "age": (NOMES["age"], CORES["age"], "o"),
+        "spea2": (NOMES["spea2"], CORES["spea2"], "^"),
+        "moead": (NOMES["moead"], CORES["moead"], "v"),
+        "vns_vnd": ("VNS original", "#bd3c5a", "x"),
+        "vns_vnd_new": (NOMES["vns_vnd_new"], CORES["vns_vnd_new"], "+"),
+    }
+    fig, eixos = plt.subplots(3, 3, figsize=(13.2, 9.6))
+    for spec, eixo in zip(INSTANCES, eixos.flat, strict=True):
+        escala, _ = energy_scale(read_instance(spec.path))
+        pontos = defaultdict(set)
+        for execucao in campanhas[spec.path.stem]:
+            pontos[execucao.algorithm].update(execucao.points)
+        # Desenha as nuvens mais densas primeiro para preservar os grupos menores.
+        for algoritmo in sorted(estilos, key=lambda a: -len(pontos[a])):
+            if not pontos[algoritmo]:
+                continue
+            _, cor, marcador = estilos[algoritmo]
+            cmax, tec = zip(*sorted(pontos[algoritmo]))
+            eixo.scatter(cmax, [v / escala for v in tec], marker=marcador, color=cor,
+                         s=11, alpha=.65, linewidths=.7)
+        eixo.set_title(nome_curto(spec.path.stem), loc="left", fontsize=10, fontweight="bold", pad=8)
+        eixo.set_axisbelow(True)
+        eixo.grid(alpha=.2)
+        eixo.spines[["top", "right"]].set_visible(False)
+        eixo.tick_params(labelsize=8)
+        eixo.xaxis.set_major_locator(MaxNLocator(5, integer=True))
+        eixo.yaxis.set_major_locator(MaxNLocator(5))
+
+    fig.suptitle("Frentes finais sobrepostas por instância", x=.064, y=.978,
+                 ha="left", fontsize=18, fontweight="bold")
+    fig.legend(handles=[
+        Line2D([], [], linestyle="none", marker=marcador, color=cor, markersize=6, label=nome)
+        for nome, cor, marcador in estilos.values()
+    ], ncol=len(estilos), loc="upper left", bbox_to_anchor=(.059, .947), frameon=False)
+    fig.supxlabel("Tempo de conclusão (Cmax, em intervalos)", y=.054, fontsize=11)
+    fig.supylabel("Custo total de energia (TEC)", x=.018, fontsize=11)
+    fig.text(.064, .018,
+             "Campanhas de 30 réplicas. Pares de objetivos coincidentes do mesmo método ocupam a mesma posição."
+             " * Instância derivada.", fontsize=9, color="#5c6370")
+    fig.subplots_adjust(left=.084, right=.978, top=.872, bottom=.108, wspace=.26, hspace=.38)
+    fig.savefig(pasta / "frentes_sobrepostas.png", dpi=200, facecolor="white")
+    plt.close(fig)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--output-dir", type=Path, default=DESTINO)
     destino = parser.parse_args().output_dir
     for pasta in (destino / "figuras", destino / "tabelas"):
         pasta.mkdir(parents=True, exist_ok=True)
-    por_execucao, por_instancia, unioes = calcular()
+    dados = load_campaigns()
+    por_execucao, por_instancia, unioes = calcular(dados)
     geral = ranking_geral(por_instancia)
+    resumo = resumo_estatistico(dados[0], dados[1], ALGORITMOS)
+    resumo_sete = resumo_estatistico(dados[0], dados[1], (*ALGORITMOS, "vns_vnd"))
     for nome, linhas in (("por_execucao", por_execucao), ("por_instancia", por_instancia),
-                         ("ranking_geral", geral), ("uniao_30", unioes)):
+                         ("ranking_geral", geral), ("uniao_30", unioes),
+                         ("resumo_estatistico", resumo), ("resumo_estatistico_sete_algoritmos", resumo_sete)):
         gravar_csv(destino / f"{nome}.csv", linhas)
     gravar_tabelas(destino / "tabelas", por_instancia, geral)
     gravar_figuras(destino / "figuras", por_execucao, por_instancia, unioes, geral)
+    gravar_sobreposicao(destino / "figuras", dados[0])
     print(f"{len(por_execucao)} execuções interpretadas em {destino}")
 
 

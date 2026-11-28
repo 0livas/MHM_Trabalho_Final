@@ -17,7 +17,7 @@ No Windows, se houver várias versões de Python, use `py -3.12` no lugar de `py
 
 Abra `media/mhm/index.html` no Chrome ou Edge. No PowerShell, use `Start-Process media/mhm/index.html` para abrir no navegador padrão. Clique em **Reproduzir** para iniciar o cronômetro. O player mantém o último quadro de cada trecho na tela para a fala. Use as **setas** para navegar, **R** para repetir e **F** para alternar tela cheia. As marcas de tempo e a narração estão no [roteiro de apresentação](src/presentation/ROTEIRO.md).
 
-O apêndice do player filtra [estatísticas de HV, Purity e Eq. 3.6](src/presentation/data/metrics_summary.csv) por instância e indicador. Os [resultados por execução](src/presentation/data/metrics_per_run.csv) e os [dados do replay VNS/VND](src/presentation/data/vns_trace.json) também podem ser consultados diretamente. O cálculo usa o ideal e o nadir da campanha original para o HV e a união das frentes observadas por instância para Purity e Eq. 3.6. Execuções sem frente aparecem com métricas indisponíveis.
+O apêndice do player filtra [estatísticas de HV, Purity e Eq. 3.6](src/presentation/data/metrics_summary.csv) por instância e indicador. Os [resultados por execução](src/presentation/data/metrics_per_run.csv) e os [dados do replay VNS/VND](src/presentation/data/vns_trace.json) também podem ser consultados diretamente. O HV usa o ideal e o nadir históricos, com a escala da fronteira certificada na instância de 14 tarefas. Purity e Eq. 3.6 usam as camadas da união por instância, incluindo a execução exata complementar. Execuções sem frente aparecem com métricas indisponíveis.
 
 ### Introdução animada
 
@@ -895,14 +895,38 @@ A opção inicial usa a referência da campanha original para comparar os dois V
 python src/interpretacao_final.py
 ```
 
-O script compara os seis algoritmos da campanha (DP própria, ociosidade, AGE-MOEA, SPEA2, MOEA/D e VNS/VND corrigido) nas nove instâncias, sem executar solvers, e grava CSVs, `figuras/` e `tabelas/` (LaTeX, requer `booktabs` e `graphicx`) em `data/output/interpretacao_final/`. O VNS/VND original não participa do ranking nem da formação das fronteiras. CP-SAT, backtracking e a construtiva ficam fora por não integrarem a campanha.
+O script compara os seis algoritmos da campanha (DP própria, ociosidade, AGE-MOEA, SPEA2, MOEA/D e VNS/VND corrigido) nas nove instâncias, sem executar solvers, e grava CSVs, `figuras/` e `tabelas/` (LaTeX, requer `booktabs` e `graphicx`) em `data/output/interpretacao_final/`. As fronteiras usadas no ranking são formadas pelos seis métodos ranqueados. CP-SAT, backtracking e a construtiva ficam fora por não integrarem a campanha.
 
 | Métrica (maior é melhor) | Definição |
 | --- | --- |
-| Hipervolume | Referência publicada em `experiments/metrics/reference_fronts.json`, caixa 1,1. |
+| Hipervolume | Referência histórica em `experiments/metrics/reference_fronts.json` e fronteira certificada da DP na instância de 14 tarefas. Caixa com ponto de referência (1,1; 1,1). |
 | Participação | Pontos da solução em P* divididos por todos os pontos de P*; P* é a frente não dominada da união de todas as soluções da instância. |
 | Rank ponderado | `z = (1/N) Σ (R + 1 − rank(ponto))`, com as R fronteiras obtidas por remoção sucessiva. Entre instâncias usa-se `z/R`. |
 
-Cada execução é uma solução; o ranking usa a média das 30 execuções e atribui a posição média aos empates. `ranking_geral.csv` tem dois escopos: `nao_exatos` (cinco métodos, nove instâncias) e `com_exato` (seis métodos, as duas instâncias com fronteira provada). Em `por_instancia.csv`, a vantagem do 1º sobre o 2º fica vazia quando o segundo vale zero. `uniao_30.csv` mede a união das execuções de cada algoritmo e não entra no ranking.
+O ranking usa a média por método e instância e atribui a posição média aos empates. `ranking_geral.csv` tem os escopos `nao_exatos` (cinco métodos, nove instâncias) e `com_exato` (seis métodos, nas instâncias de 6, 10 e 14 tarefas). A análise consolidada usa o [relatório certificado da DP de 14 tarefas](data/output/custom_exact_dp/14_2_1439_3_S_1-9_derivada.json) no lugar do registro dispensado por porte na campanha. A [tentativa interrompida por memória](data/output/custom_exact_dp/historico/14_2_1439_3_S_1-9_derivada_limite_memoria.json) e o [perfil da confirmação](data/output/custom_exact_dp/historico/desempenho_confirmacao_14.csv) ficam no histórico do método. Em `por_instancia.csv`, a vantagem do 1º sobre o 2º fica vazia quando o segundo vale zero. `uniao_30.csv` mede a união das execuções de cada algoritmo.
 
-**Limitações:** HV zero indica frente fora da caixa de referência, e não ausência de solução: as quatro metaheurísticas empatam em zero nas duas instâncias de 750 tarefas. A referência do HV foi formada com o VNS original e difere de P* na instância de 14 tarefas. Da instância de 14 tarefas em diante, P* é empírica. `z/R` não penaliza frentes pequenas. As diferenças são descritivas; não há teste de significância nesta etapa.
+`resumo_estatistico.csv` segue o escopo de seis algoritmos. `resumo_estatistico_sete_algoritmos.csv` inclui o VNS/VND original e recalcula P* e as R camadas de Pareto para esse escopo. Em 14 tarefas, a fronteira certificada é a mesma nos dois resumos, e o total de camadas pode diferir. As estatísticas de qualidade usam as execuções que devolveram frente. O tempo médio usa o tempo de parede das tentativas registradas, excluindo as entradas dispensadas pelo limite de tarefas da DP. Os percentis e quartis usam interpolação linear com os extremos inclusos, e o MAD é calculado sem fator de escala. O IC95% da média usa a distribuição t de Student e é exploratório até a validação dos pressupostos. O desvio padrão amostral e o IC95% exigem ao menos duas observações.
+
+**Limitações:** um HV zero pode ocorrer para uma frente viável fora da caixa de referência. As quatro metaheurísticas empatam em zero nas duas instâncias de 750 tarefas. P* é empírica nas seis instâncias de 50, 250 e 750 tarefas. `z/R` pode dar escore alto a frentes pequenas. As diferenças são descritivas.
+
+### Piloto com o NSGA-II de Rego et al.
+
+No Windows com MSVC, coloque os fontes do suplemento em `original-article-source/src` e indique o `vcvars64.bat` da instalação do Visual Studio. Use outro `--output-dir` para repetir o piloto.
+
+```powershell
+python src/rego_nsga2_pilot.py --vcvars "C:/caminho/para/VC/Auxiliary/Build/vcvars64.bat"
+```
+
+O script compila uma cópia do código excluindo a integração com Gurobi e adiciona a exportação dos escalonamentos. Ele roda as entradas de 6 e 10 tarefas com população 110, mutação de 5%, fator de tempo 1000 e três sementes. O algoritmo dos autores busca em intervalos de dez minutos. O avaliador local conserva os inícios convertidos em minutos e recalcula a duração e o TEC no modelo de um minuto. Se executado, o piloto grava `comparacao_descritiva.csv` no diretório de saída indicado. A grade de busca, o critério de parada e a medição de tempo de cada origem devem ser considerados ao interpretar os números.
+
+### NSGA-II de Rego et al. no modelo comum
+
+No Windows, execute o script abaixo com Python 3.12 e o componente C++ do Visual Studio instalado. O script localiza o MSVC com `vswhere.exe` ou aceita `--vcvars` como no piloto anterior.
+
+```powershell
+python src/rego_nsga2_comum.py --runs 30
+```
+
+A cópia adaptada mantém a população de 110 e a configuração de mutação de 5% do suplemento. Usa a grade de um minuto, sem setup inicial, duração e TEC reavaliados pelas regras locais e 10.000 avaliações de escalonamentos completos por execução. A contagem inclui a população inicial e os candidatos inviáveis. A adaptação conserva o comportamento dos operadores fornecidos no suplemento. Confere no avaliador Python a viabilidade, os términos e os objetivos de cada solução exportada. As tabelas de HV usam a mesma escala por instância da interpretação final. Os tempos locais vêm da campanha arquivada e os do NSGA-II vêm da execução em C++.
+
+`--estimate-only` executa a primeira semente nas nove instâncias e grava `estimativa.csv`. A execução completa reaproveita essas réplicas quando encontra o mesmo protocolo e grava cada resultado individualmente em `data/output/rego_nsga2_comum/runs/`. `comparacao.csv` traz média, desvio amostral, mínimo e máximo do HV e tempo médio em segundos. Para uma repetição independente, execute com outro `--output-dir`.

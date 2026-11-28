@@ -711,7 +711,7 @@ class Fechamento(DeckScene):
 
     def construct(self):
         self.beat("conclusao", "O que a campanha mostrou?", "Resultados arquivados · duas campanhas de 30 seeds")
-        lessons = [("Certificação", "A DP provou as frentes de 6 e 10 tarefas na campanha.", GOLD),
+        lessons = [("Certificação", "A DP certificou as frentes de 6, 10 e 14 tarefas.", GOLD),
                    ("Escala", "Ociosidade foi um comparador forte nas entradas maiores.", CYAN),
                    ("Viabilidade", "O VNS revisto completou 30 réplicas nas seeds em que o original falhou.", GREEN)]
         for i, (key, value, color) in enumerate(lessons):

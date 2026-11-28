@@ -73,8 +73,13 @@ class DadosArquivadosTests(unittest.TestCase):
             self.assertAlmostEqual(self.valor(dez, metrica, "age")["media"], esperado, places=3)
         for metrica in ("participacao", "rank"):
             self.assertEqual(self.valor(dez, metrica, "exact_dp")["media"], 1.0)
-        quatorze = self.valor("14_2_1439_3_S_1-9_derivada", "rank", "age")
-        self.assertEqual((quatorze["R"], quatorze["tamanho_P"]), (73, 258))
+        quatorze = "14_2_1439_3_S_1-9_derivada"
+        exata = self.valor(quatorze, "participacao", "exact_dp")
+        self.assertEqual((exata["R"], exata["tamanho_P"], exata["media"]), (74, 275, 1.0))
+        self.assertTrue(exata["comprovada"])
+        for algoritmo in ("ociosidade", "age", "spea2", "moead", "vns_vnd_new"):
+            self.assertEqual(self.valor(quatorze, "participacao", algoritmo)["media"], 0.0)
+        self.assertAlmostEqual(self.valor(quatorze, "hv", "exact_dp")["media"], 1.0323154694403942)
         self.assertAlmostEqual(self.valor("250_20_1439_5_S_1-124", "rank", "vns_vnd_new")["media"], .774, places=3)
 
     def test_vns_original_fora_e_cobertura(self):
@@ -82,7 +87,7 @@ class DadosArquivadosTests(unittest.TestCase):
         self.assertEqual(len(self.execucoes), 9 * (4 * 30 + 2))
         geral = ranking_geral(self.instancias)
         self.assertEqual({(l["escopo"], l["instancias"]) for l in geral if l["porte"] == "todos"},
-                         {("nao_exatos", 9), ("com_exato", 2)})
+                         {("nao_exatos", 9), ("com_exato", 3)})
 
 
 if __name__ == "__main__":

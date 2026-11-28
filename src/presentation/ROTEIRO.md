@@ -179,7 +179,7 @@ Na mesma instância, todas as execuções usam a escala da campanha original, ca
 
 ### 23:20 · `purity`
 
-Agora reunimos, por instância, os pontos distintos das duas campanhas para ver quais sobrevivem à dominância. A primeira camada dá $P^*$. Em seis e dez tarefas, ela coincide com a fronteira certificada pela DP. Nos demais casos, ela é empírica. [Aponte para a interseção.] A convenção de *Purity* do protótipo divide o número de pontos de uma execução que coincidem com $P^*$ pelo tamanho de $P^*$. A métrica responde quanto da referência foi recuperado por esta execução. Duas execuções podem recuperar o mesmo ponto e receber crédito por ele. Uma aproximação pode cobrir uma área importante no hipervolume e ainda assim coincidir com poucos pares exatos da referência.
+Agora reunimos, por instância, os pontos distintos das duas campanhas e da execução complementar da DP para ver quais sobrevivem à dominância. A primeira camada dá $P^*$. Em seis, dez e quatorze tarefas, ela coincide com a fronteira certificada pela DP. Nas outras seis instâncias, ela é empírica. [Aponte para a interseção.] A convenção de *Purity* do protótipo divide o número de pontos de uma execução que coincidem com $P^*$ pelo tamanho de $P^*$. A métrica responde quanto da referência foi recuperado por esta execução. Duas execuções podem recuperar o mesmo ponto e receber crédito por ele. Uma aproximação pode cobrir uma área importante no hipervolume e ainda assim coincidir com poucos pares exatos da referência.
 
 ### 24:20 · `eq36`
 
@@ -195,7 +195,7 @@ Leia cada linha como um par algoritmo–instância. Cada observação vem de uma
 
 ### 26:50 · `portes`
 
-Leia cada comparação dentro da mesma instância. Em dez tarefas, a ociosidade alcança HV de 1,0366, próximo de 1,0455 da DP, embora não recupere nenhum dos 97 pares exatos. Os números mostram que proximidade geométrica e coincidência exata podem contar histórias diferentes. [Aponte para os portes exibidos.] Entre as meta-heurísticas, SPEA2 obteve a maior média de HV em seis tarefas. AGE liderou em dez, quatorze e nas duas instâncias de 50 e de 250 tarefas. A ociosidade produziu o maior HV observado dos 14 aos 750, sob o orçamento e as referências desta campanha. Como a heurística ajudou a construir as referências empíricas, esse resultado descreve o conjunto observado. O mecanismo de esperar e rever modos em sequências bem construídas é uma explicação plausível, a ser testada com modos fixos e orçamentos maiores.
+Leia cada comparação dentro da mesma instância. Em dez tarefas, a ociosidade alcança HV de 1,0366, próximo de 1,0455 da DP, e a participação é zero. [Aponte para os portes exibidos.] Na execução complementar de 14 tarefas, a DP certificou 275 pontos em 22 minutos e 27 segundos. O HV é 1,0323 para a DP e 1,0235 para a ociosidade, cuja participação também é zero. Dos 50 aos 750, a ociosidade teve o maior HV observado e ajudou a compor as referências empíricas. O mecanismo de esperar e rever modos em sequências bem construídas é uma explicação plausível, a ser testada com modos fixos e orçamentos maiores.
 
 ### 28:05 · `discussao`
 

@@ -30,6 +30,9 @@ from problem import PROJECT_ROOT, read_instance, energy_scale
 SOURCE = PROJECT_ROOT / "data/output"
 DESTINATION = Path(__file__).resolve().parent / "data"
 CAMPAIGNS = ("experiments", "experiments_vns_new")
+SUPPLEMENTAL_EXACT_REPORT = (
+    SOURCE / "custom_exact_dp" / "14_2_1439_3_S_1-9_derivada.json"
+)
 ALGORITHMS = ("exact_dp", "ociosidade", "age", "moead", "spea2", "vns_vnd", "vns_vnd_new")
 INDIVIDUAL_METHODS = ("cpsat", "custom_exact", "custom_exact_dp", "heuristica_construtiva", "heuristica_ociosidade")
 METRICS = ("HV", "Purity", "Eq36", "wall_s")
@@ -103,6 +106,30 @@ def value_hv(points, reference):
     return hypervolume_2d(normalize(points, reference["ideal"], reference["nadir"]))
 
 
+def load_supplemental_exact():
+    path = SUPPLEMENTAL_EXACT_REPORT
+    data = read_json(path)
+    spec = next(spec for spec in INSTANCES if spec.path.stem == path.stem)
+    instance = read_instance(spec.path)
+    scale, _ = energy_scale(instance)
+    if (data["method"] != "custom_exact_dp" or data["status"] != "complete" or not data["pareto_proven"]
+            or data["stop_reason"] != "horizon_reached" or data["cost_scale"] != scale
+            or data["horizon"] != instance.horizon or data["next_epsilon"] != instance.horizon + 1
+            or data["instance_sha256"] not in input_digests(spec.path)):
+        raise ValueError(f"Relatório exato incompatível em {path}")
+    points = []
+    for point in data["front"]:
+        cost = point["tec_exact"]
+        units = Fraction(cost["numerator"], cost["denominator"]) * scale
+        if units.denominator != 1:
+            raise ValueError(f"Custo fora da escala da entrada em {path}")
+        points.append((point["makespan"], units.numerator))
+    if not points or points != nondominated(points):
+        raise ValueError(f"Fronteira exata inválida em {path}")
+    return Run("exact_dp", path.stem, 1, None, "COMPLETED", data["elapsed_seconds"], tuple(points),
+               True, path.relative_to(PROJECT_ROOT).as_posix(), data["stop_reason"])
+
+
 def load_campaigns():
     runs = defaultdict(list)
     audits = Counter()
@@ -150,7 +177,15 @@ def load_campaigns():
             ids = sorted(run.run_id for run in selected)
             if ids != list(range(1, expected + 1)):
                 raise ValueError(f"Cobertura de execuções incompleta em {instance}, {algorithm}: {ids}")
-    return runs, {Path(name).stem: ref for name, ref in published.items()}, dict(audits)
+    exact = load_supplemental_exact()
+    entries = runs[exact.instance]
+    previous = next(run for run in entries if run.algorithm == exact.algorithm)
+    if previous.proven or previous.points or not (previous.stop_reason or "").startswith("exceeds_max_jobs"):
+        raise ValueError(f"Registro histórico incompatível com a execução complementar de {exact.instance}")
+    entries[entries.index(previous)] = exact
+    references = {Path(name).stem: ref for name, ref in published.items()}
+    references[exact.instance] = dict(make_reference(exact.points), source=exact.source, points=exact.points)
+    return runs, references, dict(audits)
 
 
 def input_digests(path):
@@ -305,7 +340,7 @@ def evaluate():
             campaigns=[f"data/output/{name}" for name in CAMPAIGNS],
             individual=[f"data/output/{method}" for method in INDIVIDUAL_METHODS],
             hv_reference=[HV_REFERENCE, HV_REFERENCE],
-            campaign_hv_geometry="ideal/nadir da PF* publicada em experiments/metrics/reference_fronts.json",
+            campaign_hv_geometry="ideal/nadir da referência histórica por instância, com a frente exata complementar em 14 tarefas",
             purity="|F ∩ P*| / |P*|, com P* igual à primeira camada do conjunto analisado",
             equation="z = média de R + 1 − R_p sobre F, com as camadas fixas da união por instância",
             missing="HV, Purity e z indefinidos para saídas sem frente. Desvio amostral indefinido se n < 2.",

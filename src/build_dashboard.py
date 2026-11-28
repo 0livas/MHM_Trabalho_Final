@@ -8,6 +8,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'src'))
 from problem import read_instance, energy_scale
 from experiments.metrics import normalize, hypervolume_2d, igd_plus, igd, gd, spacing, spread, epsilon_additive
+from experiments.metrics import HIGHER_IS_BETTER, describe, run_indicators
+from presentation.analysis import SUPPLEMENTAL_EXACT_REPORT, load_campaigns
 OUT = ROOT / 'data/output/dashboard'
 OUT.mkdir(exist_ok=True)
 
@@ -83,7 +85,39 @@ def main():
                 for m,v in [('HV',hypervolume_2d(a)),('IGD',igd(a,reference)),('IGD_plus',igd_plus(a,reference)),('GD',gd(a,reference)),('EPS_add',epsilon_additive(a,reference)),('Spacing',spacing(a)),('Spread',spread(a,reference)),('NDS',len(a)),('wall_s',r['wall_s'])]:
                     if v is not None:vv[m].append(v)
             for m,v in vv.items():jointsummary.append(dict(campanha='comparacao_vns',instancia=s['instance'],algoritmo='vns_vnd_new',metric=m,n=len(v),mean=statistics.mean(v),std=statistics.stdev(v) if len(v)>1 else None,median=statistics.median(v),best=max(v) if m in ['HV','NDS'] else min(v),worst=min(v) if m in ['HV','NDS'] else max(v)))
-        campaigns.insert(0,dict(id='comparacao_vns',label='Comparação conjunta • dois VNS/VND • referência comum',series=original['series']+joint,summary=jointsummary,note='Referência fixa da campanha original para todos os métodos, inclusive VNS/VND corrigido. Indicadores da versão corrigida recalculados no mesmo espaço. Pontos fora da caixa não contribuem ao HV. Resultados originais preservados nos protocolos separados.'))
+        # O painel conjunto adota a prova complementar. Os painéis históricos
+        # continuam exibindo os arquivos e as referências de suas próprias campanhas.
+        campaign_runs, references, _ = load_campaigns()
+        instance = SUPPLEMENTAL_EXACT_REPORT.stem
+        ref = references[instance]
+        refs[instance+'.dat'] = ref
+        jointsummary = [row for row in jointsummary if row['instancia'] != instance]
+        joint_series = [s for s in original['series']+joint if s['instance'] != instance]
+        by_algorithm = defaultdict(list)
+        for run in campaign_runs[instance]:
+            by_algorithm[run.algorithm].append(run)
+        scale = scale_for(instance)
+        for algorithm, records in by_algorithm.items():
+            runs = [dict(seed=run.seed, points=[[x,y/scale] for x,y in run.points],
+                         status=run.status, proven=run.proven, wall_s=run.wall_s, source=run.source)
+                    for run in records]
+            joint_series.append(dict(instance=instance, algorithm=algorithm,
+                                     points=nd(p for run in runs for p in run['points']), runs=runs))
+            samples = defaultdict(list)
+            for run in records:
+                samples['wall_s'].append(run.wall_s)
+                if run.points:
+                    for metric, value in run_indicators(run.points, ref['points'], ref['ideal'], ref['nadir']).items():
+                        samples[metric].append(value)
+            for metric, values in samples.items():
+                stats = describe(values)
+                best, worst = (stats['max'], stats['min']) if metric in HIGHER_IS_BETTER else (stats['min'], stats['max'])
+                jointsummary.append(dict(campanha='comparacao_vns', instancia=instance, algoritmo=algorithm,
+                                         metric=metric, n=stats['n'], mean=stats['mean'], median=stats['median'],
+                                         std=stats['std'] if stats['n'] > 1 else None, iqr=stats['iqr'],
+                                         best=best, worst=worst, execucoes_com_fronteira=sum(bool(r.points) for r in records)))
+        joint_refs = refs
+        campaigns.insert(0,dict(id='comparacao_vns',label='Comparação conjunta • dois VNS/VND • referência comum',series=joint_series,summary=jointsummary,note='Em 14 tarefas, a referência e a escala vêm da execução exata complementar. As demais instâncias usam a referência da campanha original. Pontos fora da caixa não contribuem ao HV.'))
         allrows+=jointsummary
     base=ROOT/'data/output/final_comparison'
     if (base/'metrics.csv').exists():
@@ -146,7 +180,7 @@ def main():
     for c in campaigns:
         if c['id'] not in ['comparacao_vns','experiments','experiments_vns_new']:continue
         folder='experiments_vns_new' if c['id']=='experiments_vns_new' else 'experiments'
-        refs=read(ROOT/'data/output'/folder/'metrics/reference_fronts.json')
+        refs=joint_refs if c['id']=='comparacao_vns' else read(ROOT/'data/output'/folder/'metrics/reference_fronts.json')
         extra=[]
         for r in c['summary']:
             if r['metric']!='HV':continue
@@ -162,8 +196,8 @@ def main():
     export(OUT/'metricas_completas.csv',allrows);export(OUT/'artigo_tabelas_6_a_11.csv',article)
     analysis=[
         'Nas instâncias pequenas originais de seis e dez tarefas, o método exato por programação dinâmica fornece as fronteiras comprovadas e os maiores hipervolumes da campanha de 30 repetições. Para seis tarefas, ele também apresenta tempo favorável: cerca de 0,97 s, diante de 7,94 s do AGE-MOEA e 61,65 s do SPEA2. Entre as meta-heurísticas, SPEA2 tem pequena vantagem média em HV nessa instância; para dez tarefas, AGE-MOEA lidera esse grupo. A heurística de ociosidade se destaca no compromisso entre qualidade e tempo: em dez tarefas, alcança HV médio de 1,0366 em 0,15 s, próximo do exato, cujo HV é 1,0455 e o tempo é 29,74 s. Esses resultados não estabelecem significância estatística por si só.',
-        'Na instância derivada de 14 tarefas e nas instâncias testadas de 50 e 250 tarefas, a heurística de ociosidade apresenta o maior HV observado na campanha original. AGE-MOEA lidera as meta-heurísticas nessas instâncias, seguido em geral por SPEA2; MOEA/D é competitivo na instância de 50 tarefas e dez máquinas, mas perde qualidade relativa nas demais. SPEA2 exige mais tempo que AGE-MOEA nos casos examinados. A ausência de fronteira exata comprovada nesses tamanhos limita a conclusão à qualidade relativa às referências empíricas, sem demonstrar proximidade do ótimo global.',
-        'As duas versões do VNS/VND foram preservadas porque o construtor original falhava na primeira instância giant, 750_10_1439_5_S_1-9. A versão corrigida conclui execuções nessa instância. Com a referência da campanha original aplicada a ambas, a correção também melhora o HV médio nas instâncias de seis, dez, 50 e 250 tarefas, enquanto a derivada de 14 tarefas apresenta redução. Ainda assim, a versão corrigida permanece atrás da heurística de ociosidade e das melhores meta-heurísticas nesses casos. Nas instâncias giant, seu HV permanece zero na caixa de referência comum, apesar de produzir soluções: isso indica ausência de contribuição dentro dessa caixa, e não ausência de soluções viáveis. Uma falha de inicialização é um resultado distinto de uma execução concluída com HV zero.',
+        'Na instância derivada de 14 tarefas, a execução complementar da DP certificou a fronteira. O painel conjunto usa essa fronteira para normalizar o HV e medir a participação. Nas instâncias de 50 e 250 tarefas, a heurística de ociosidade apresenta o maior HV observado na campanha original e as referências continuam empíricas.',
+        'O VNS/VND revisado concluiu as execuções em 750_10_1439_5_S_1-9, onde a versão original falhou na inicialização. No painel conjunto, seu HV médio é maior nas instâncias de seis, dez, 50 e 250 tarefas e menor na derivada de 14 tarefas, agora avaliada com a referência certificada. Nas duas instâncias de 750 tarefas, o VNS/VND revisado devolveu frentes com HV zero na caixa de referência comum.',
         'Nas duas instâncias de 750 tarefas presentes na campanha, a heurística de ociosidade é o único método com HV positivo na referência original e oferece o melhor desempenho observado por esse critério. Os tempos maiores refletem o crescimento do problema, e não devem ser confundidos com prova de qualidade. As comparações finais com outros orçamentos e limites a priori devem ser lidas separadamente: uma classificação de algoritmos vale para o protocolo, instância e orçamento que a originaram, sem permitir extrapolação automática para toda a família.',
         'No artigo de Rego et al. (2022), o NSGA-II supera MOGA e NSGA-I em qualidade de HV nas instâncias grandes, admitindo empates nos números arredondados publicados, e apresenta melhor HCC em parte majoritária dos casos. Nas pequenas, ele também supera o conjunto produzido pelo Gurobi com soma ponderada em qualidade e tempo. Essa comparação não contradiz o desempenho do nosso exato: a soma ponderada pode deixar de recuperar pontos não suportados, enquanto a programação dinâmica busca uma fronteira completa quando a comprovação é obtida. Não é possível declarar nossos algoritmos superiores ao NSGA-II do artigo apenas por confrontar seus HVs, pois referências, normalizações, ambientes e protocolos diferem. O PDF apresenta curvas de exemplos, não coordenadas de todas as fronteiras, e não há HCC local disponível para uma comparação numérica direta.'
     ]
@@ -226,6 +260,8 @@ def main():
         for p in sorted((ROOT/'data/output'/folder).rglob('*.csv')):
             if 'metrics' in str(p.parent) or p.parent.name=='final_comparison':
                 provenance.append(dict(path=str(p.relative_to(ROOT)),sha256=hashlib.sha256(p.read_bytes()).hexdigest()))
+    provenance.append(dict(path=SUPPLEMENTAL_EXACT_REPORT.relative_to(ROOT).as_posix(),
+                           sha256=hashlib.sha256(SUPPLEMENTAL_EXACT_REPORT.read_bytes()).hexdigest()))
     (OUT/'fontes.json').write_text(json.dumps(provenance,indent=2),encoding='utf-8')
     assert len(article)==46
     for c in campaigns:
