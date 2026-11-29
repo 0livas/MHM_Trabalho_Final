@@ -30,6 +30,13 @@ python src/presentation/cenario.py --check
 
 As animações da metodologia têm uma [diretriz por vídeo](src/presentation/diretrizes/00_GUIA_COMUM.md), para produção em sessões independentes. Seus decks já estão registrados em `apresentar.py`.
 
+O deck `interpretacao` apresenta os resultados da [interpretação final](#10-interpretação-final): 3 cenas, 10 trechos e 4,5 minutos de fala, com o [roteiro próprio](src/presentation/ROTEIRO_INTERPRETACAO.md).
+
+```bash
+python src/presentation/apresentar.py --deck interpretacao --render --quality m
+python src/presentation/trace_interpretacao.py --check
+```
+
 Fora do Windows, as cenas usam a fonte Lato quando instalada, porque fontes mais largas ultrapassam as margens.
 
 Para renderizar uma única cena ou reproduzir a análise a partir dos dados arquivados:
